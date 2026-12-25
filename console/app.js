@@ -1,5 +1,5 @@
 'use strict';
-/* Console SISAI, version 5. Cette page ne contient ni donnée ni secret : tout est vérifié côté Google. */
+/* Console SISAI, version 5.2. Cette page ne contient ni donnée ni secret : tout est vérifié côté Google. */
 const GUICHET = 'https://script.google.com/macros/s/AKfycbwWv-8kbKE5obEQC4F_TtVEhngO81zPtURLD6a33kuj7zjzxzAxfWHStNrvUvSvxJScag/exec';
 const CLIENT_ID = '374260790545-t0d35r29nnnt9k6c913vqfhug6krsepo.apps.googleusercontent.com';
 const NIV = {1: 'Secret défense', 2: 'Secret', 3: 'Confidentiel', 4: 'Public'};
@@ -9,8 +9,8 @@ const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;
 const plat = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/gi, 'o').replace(/[’']/g, ' ').toLowerCase();
 const fr = d => d ? d.split('-').reverse().join('/') : 'sans limite';
 const niv = n => '<span class="niv b' + n + '">' + NIV[n] + '</span>';
-/* Rien n'est écrit sur l'appareil : fermer la page efface tout. */
-let jeton = '', moi = '', R = null, version = '', vue = 'faire', F = {q: '', m: '', n: ''}, titres = null, minuterie = 0, tour = 0;
+/* Rien n'est écrit sur l'appareil : fermer la page efface tout. La clé d'accès est gardée par le téléphone lui-même. */
+let session = '', cid = '', decalage = 0, moi = '', R = null, version = '', vue = 'faire', F = {q: '', m: '', n: ''}, titres = null, minuterie = 0, tour = 0;
 
 /* ---- Guichet ---- */
 async function guichet(d) {
@@ -19,11 +19,12 @@ async function guichet(d) {
     const x = await fetch(GUICHET, {method: 'POST', credentials: 'omit', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(d)});
     r = await x.json();
   } catch (e) { throw new Error('Connexion impossible. Vérifie ta connexion internet et réessaie.'); }
-  if (!r.ok) { const e = new Error(r.erreur); e.fin = /expiré|session|n’a pas accès|arrêtée|invalide/.test(r.erreur); throw e; }
+  if (r.heure) decalage = r.heure - Date.now();
+  if (!r.ok) { const e = new Error(r.erreur); e.fin = /verrouillée|session|n’a pas accès|arrêtée|n’est pas enregistré/.test(r.erreur); throw e; }
   return r;
 }
 async function lire() {
-  const r = await guichet({a: 'lire', jeton, version});
+  const r = await guichet({a: 'lire', s: session, version});
   moi = r.moi;
   if (!r.meme) { R = JSON.parse(r.releve); version = r.version; }
 }
@@ -34,7 +35,40 @@ async function actualiser(silence) {
 }
 const etat = t => { $('#etat').textContent = t; };
 
-/* ---- Connexion Google ---- */
+/* ---- Clé d'accès : empreinte, visage ou code du téléphone ---- */
+const b64 = o => btoa(String.fromCharCode(...new Uint8Array(o))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const octets = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const empreinte = t => crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+const lisible = e => e && e.name === 'NotAllowedError' ? new Error('Vérification annulée ou refusée. Réessaie.') : e && e.name === 'SecurityError' ? new Error('Cette adresse n’est pas la bonne. Ouvre https://sisai.wozorfoz.org/console/') : e;
+const nouvelle = (type, p) => JSON.stringify(Object.assign({}, p, {id: crypto.randomUUID(), type, t: Date.now() + decalage}));
+async function signer(action) {
+  const o = {challenge: await empreinte(action), rpId: location.hostname, userVerification: 'required', timeout: 90000};
+  if (cid) o.allowCredentials = [{type: 'public-key', id: octets(cid)}];
+  let c;
+  try { c = await navigator.credentials.get({publicKey: o}); } catch (e) { throw lisible(e); }
+  return {cid: c.id, auth: b64(c.response.authenticatorData), client: b64(c.response.clientDataJSON), sig: b64(c.response.signature)};
+}
+async function ouvrirSession() {
+  const b = $('#ouvrir'), dire = t => { const e = $('#erreur'); if (e) e.innerHTML = t ? '<div class="erreur">' + h(t) + '</div>' : ''; };
+  b.disabled = true; dire('');
+  try {
+    if (!decalage) await guichet({a: 'heure'});
+    const action = nouvelle('ouvrir', {}), preuve = await signer(action);
+    etat('Ouverture…');
+    const r = await guichet({a: 'ouvrir', action, preuve});
+    session = r.s; cid = preuve.cid;
+    await lire();
+    $('#nav').hidden = false; $('#quitter').hidden = false; etat('Relevé du ' + R.le + '.'); vue = 'faire'; dessiner(); activite();
+  } catch (e) { session = ''; cid = ''; etat(''); dire(e.message); b.disabled = false; }
+}
+function entree(message) {
+  $('#nav').hidden = true; $('#quitter').hidden = true; $('#mode').textContent = ''; etat('');
+  const ok = !!(window.PublicKeyCredential && navigator.credentials);
+  $('#vue').innerHTML = '<div class="entree"><img src="icone-192.png" alt="" width="96" height="96" class="embleme"><h2>Accès réservé au haut gouvernement</h2>' + (message ? '<div class="carte">' + h(message) + '</div>' : '') + '<div id="erreur" role="alert"></div>'
+    + (ok ? '<p><button class="btn fort grand" id="ouvrir">Ouvrir avec l’empreinte</button></p><p class="petit">Ou le visage, ou le code de l’appareil.</p><p><button class="btn" id="nouvel">Enregistrer cet appareil</button></p>' : '<div class="erreur">Ce navigateur ne sait pas utiliser l’empreinte. Ouvre l’application dans Chrome.</div>') + '</div>';
+}
+
+/* ---- Enregistrer un appareil : code de la console, clé créée par le téléphone, puis compte Google ---- */
 let gsi = null;
 function chargerGoogle() {
   return gsi = gsi || new Promise((ok, ko) => {
@@ -44,27 +78,55 @@ function chargerGoogle() {
     document.head.append(s);
   });
 }
-async function boutonGoogle(ou, nonce, texte, suite) {
-  await chargerGoogle();
-  const c = {client_id: CLIENT_ID, callback: r => suite(r.credential), auto_select: false, ux_mode: 'popup'};
-  if (nonce) c.nonce = nonce;
-  window.google.accounts.id.initialize(c);
-  ou.innerHTML = '';
-  window.google.accounts.id.renderButton(ou, {type: 'standard', size: 'large', text: texte, locale: 'fr', width: 260});
+function enregistrer() {
+  $('#vue').innerHTML = '<div class="carte"><h2>Enregistrer cet appareil</h2><p>Demande un code à Koraneii. Il se crée dans la console, sert une seule fois et dure trente minutes.</p><label for="nc">Code</label><input id="nc" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="XXXXX-XXXXX"><label for="nn">Nom de l’appareil</label><input id="nn" maxlength="40" value="' + (/Android|iPhone|Mobile/.test(navigator.userAgent) ? 'Téléphone' : 'Ordinateur') + '"><div id="erreur" role="alert"></div><div class="pied"><button class="btn" id="retourEntree">Annuler</button><button class="btn fort" id="creer">Continuer</button></div></div>';
 }
-function entree(message) {
-  $('#nav').hidden = true; $('#quitter').hidden = true; $('#mode').textContent = ''; etat('');
-  $('#vue').innerHTML = '<div class="entree"><img src="icone-192.png" alt="" width="96" height="96" class="embleme"><h2>Accès réservé au haut gouvernement</h2>' + (message ? '<div class="erreur">' + h(message) + '</div>' : '') + '<div class="google" id="g"></div><p class="petit">Connecte-toi avec l’adresse enregistrée pour toi. La session dure une heure au plus.</p></div>';
-  boutonGoogle($('#g'), '', 'signin_with', async j => {
-    jeton = j; etat('Connexion…');
-    try { await lire(); } catch (e) { jeton = ''; entree(e.message); return; }
-    $('#nav').hidden = false; $('#quitter').hidden = false; etat('Relevé du ' + R.le + '.'); vue = 'faire'; dessiner();
-    const fin = JSON.parse(atob(j.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 - Date.now(), t = tour;
-    setTimeout(() => { if (t === tour) quitter('La session a duré une heure. Reconnecte-toi.'); }, Math.max(1000, fin - 20000));
-  }).catch(e => { $('#g').innerHTML = '<div class="erreur">' + h(e.message) + '</div>'; });
+async function creerCle() {
+  const code = $('#nc').value.toUpperCase().replace(/[^A-Z0-9]/g, ''), nom = $('#nn').value.trim() || 'Appareil', dire = t => { $('#erreur').innerHTML = '<div class="erreur">' + h(t) + '</div>'; };
+  if (code.length !== 10) { dire('Le code compte dix caractères.'); return; }
+  $('#creer').disabled = true;
+  try {
+    let c;
+    try {
+      c = await navigator.credentials.create({publicKey: {challenge: crypto.getRandomValues(new Uint8Array(32)), rp: {id: location.hostname, name: 'Console SISAI'}, user: {id: crypto.getRandomValues(new Uint8Array(16)), name: 'Console SISAI (' + nom + ')', displayName: 'Console SISAI'},
+        pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}], authenticatorSelection: {residentKey: 'required', userVerification: 'required'}, attestation: 'none', timeout: 120000}});
+    } catch (e) { throw lisible(e); }
+    const alg = c.response.getPublicKeyAlgorithm(), k = await crypto.subtle.importKey('spki', c.response.getPublicKey(), alg === -7 ? {name: 'ECDSA', namedCurve: 'P-256'} : {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'}, true, ['verify']), w = await crypto.subtle.exportKey('jwk', k);
+    const action = nouvelle('appareil', {code, nom, cid: c.id, cle: alg === -7 ? {alg, x: w.x, y: w.y} : {alg, n: w.n, e: w.e}});
+    $('#vue').innerHTML = '<div class="carte"><h2>Dernière étape</h2><p>Confirme avec ton compte Google. Ensuite, tu n’en auras plus besoin sur cet appareil.</p><div class="google" id="g"></div><div id="erreur" role="alert"></div><div class="pied"><button class="btn" id="retourEntree">Annuler</button></div></div>';
+    const n = b64(await empreinte(action));
+    await chargerGoogle();
+    window.google.accounts.id.initialize({client_id: CLIENT_ID, nonce: n, auto_select: false, ux_mode: 'popup', callback: r => terminer(action, r.credential)});
+    window.google.accounts.id.renderButton($('#g'), {type: 'standard', size: 'large', text: 'continue_with', locale: 'fr', width: 260});
+  } catch (e) { if ($('#erreur')) dire(e.message); if ($('#creer')) $('#creer').disabled = false; }
 }
+async function terminer(action, jeton) {
+  $('#g').innerHTML = ''; etat('Vérification du code. Jusqu’à une minute…');
+  try {
+    const {id} = await guichet({a: 'appareil', jeton, action}), debut = Date.now();
+    while (Date.now() - debut < 4 * 60000) {
+      await new Promise(z => setTimeout(z, 2000));
+      const r = await guichet({a: 'suiviAppareil', jeton, id});
+      if (r.etat !== 'fait') continue;
+      const x = JSON.parse(r.resultat);
+      if (!x.ok) throw new Error(x.erreur);
+      entree('Appareil enregistré. Tu peux ouvrir l’application avec ton empreinte.');
+      return;
+    }
+    throw new Error('Pas de réponse de la console. Réessaie dans quelques minutes.');
+  } catch (e) { etat(''); entree(''); $('#erreur').innerHTML = '<div class="erreur">' + h(e.message) + ' Il faudra recommencer l’enregistrement.</div>'; }
+}
+
+/* ---- Verrouillage ---- */
+let repos = 0, cache = 0;
+function activite() { clearTimeout(repos); if (session) repos = setTimeout(() => quitter('Verrouillée après quinze minutes sans usage.'), 15 * 60000); }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cache = Date.now(); return; }
+  if (session && cache && Date.now() - cache > 2 * 60000) quitter('Verrouillée pendant ton absence.');
+  cache = 0;
+});
 function quitter(message) {
-  tour++; jeton = ''; moi = ''; R = null; version = ''; cacherTitres(); cours = []; avis = []; mails = {}; bandeau();
+  tour++; session = ''; cid = ''; moi = ''; R = null; version = ''; cacherTitres(); cours = []; avis = []; mails = {}; clearTimeout(repos); bandeau();
   if ($('#dlg').open) $('#dlg').close();
   $('#dlg').innerHTML = '';
   entree(message);
@@ -103,6 +165,9 @@ function vFaire() {
   if (g.pour) s += '<p class="petit">' + (maVoix() ? 'Tu portes la voix de ' + h(gens(g.pour).nom) + ' jusqu’au ' + fr(gens(g.pour).absent) + '.' : h(gens(g.pour).nom) + ' est présent : tu peux tout consulter, mais pas voter.') + '</p>';
   else if (g.absent) s += '<div class="carte">Tu es noté absent jusqu’au ' + fr(g.absent) + '.<div class="actions"><button class="btn fort" data-retour>Je suis de retour</button></div></div>';
   s += '<h2>Ton vote est attendu</h2>' + (a.map(carteVote).join('') || '<p class="petit">Rien en attente.</p>');
+  const cav = R.docs.filter(d => d.v && d.c && !R.votes.some(v => v.type === 'niveau' && (v.objet === d.c || v.objet === d.t))), lim = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), reex = R.docs.filter(d => d.r && d.r <= lim).sort((x, y) => x.r < y.r ? -1 : 1);
+  if (cav.length) s += '<h2>Copies caviardées à relire</h2>' + cav.map(d => '<div class="carte"><b>' + h(titreDoc(d)) + '</b><p>' + niv(d.n) + ' vers ' + niv(d.v.cible) + '</p><p class="petit">Motif : ' + h(d.v.motif) + '</p><p class="petit">Ouvre la copie et vérifie chaque page avant de la proposer.</p><div class="actions"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/open?id=' + encodeURIComponent(d.v.l) + '">Relire la copie</a>' + (maVoix() ? '<button class="btn fort" data-proposer="' + h(d.c) + '">Proposer la déclassification</button>' : '') + '</div></div>').join('');
+  if (reex.length) s += '<h2>À réexaminer</h2>' + reex.map(d => '<div class="carte"><b>' + h(titreDoc(d)) + '</b><p>' + niv(d.n) + ' <span class="petit">prévu le ' + fr(d.r) + '</span></p>' + (maVoix() ? '<div class="actions"><button class="btn" data-niveau="' + h(d.c) + '">Changer le niveau</button><button class="btn" data-reexamen="' + h(d.c) + '">Garder et reporter</button></div>' : '') + '</div>').join('');
   if (b.length) s += '<h2>Autres votes ouverts</h2>' + b.map(carteVote).join('');
   if (att.length) s += '<h2>Fiches en préparation</h2>' + att.map(carteHab).join('');
   if (R.ronde && R.ronde.nb) s += '<h2>Ronde de nuit</h2><div class="carte"><p class="petit">' + h(R.ronde.le) + ', ' + R.ronde.nb + ' alerte' + (R.ronde.nb > 1 ? 's' : '') + '</p>' + R.ronde.l.map(x => '<p>' + h(x.t) + (x.o ? ' : ' + h(titres && titres[x.o] ? x.o + ', ' + titres[x.o].t : x.o) : '') + '</p>').join('') + '</div>';
@@ -122,17 +187,19 @@ function liste() {
   if (!l.length) return '<p class="petit">Aucun document ne correspond.</p>';
   return '<p class="petit">' + l.length + ' document' + (l.length > 1 ? 's' : '') + (l.length > MAX ? ' : les ' + MAX + ' premiers sont affichés, précise la recherche.' : '') + '</p>' + l.slice(0, MAX).map(d => {
     const id = d.n === 1 ? titres && titres[d.c] && titres[d.c].id : d.c;
-    return '<div class="carte"><b>' + h(titreDoc(d)) + '</b><p>' + niv(d.n) + (d.b ? '<span class="niv b0">🔒 Téléchargement bloqué</span>' : '') + '</p><p class="petit">' + h(nomMin(d.m) + (d.s ? ' / ' + d.s : '')) + '</p><div class="actions">'
+    return '<div class="carte"><b>' + h(titreDoc(d)) + '</b><p>' + niv(d.n) + (d.b ? '<span class="niv b0">🔒 Téléchargement bloqué</span>' : '') + (d.v ? '<span class="niv b0">Copie caviardée</span>' : '') + (d.r ? '<span class="niv b0">Réexamen le ' + fr(d.r) + '</span>' : '') + '</p><p class="petit">' + h(nomMin(d.m) + (d.s ? ' / ' + d.s : '')) + '</p><div class="actions">'
       + (d.c && maVoix() ? '<button class="btn" data-niveau="' + h(d.c) + '">Changer le niveau</button><button class="btn" data-' + (d.b ? 'debloquer' : 'bloquer') + '="' + h(d.c) + '">' + (d.b ? 'Autoriser le téléchargement' : 'Bloquer le téléchargement') + '</button>' : '')
+      + (d.c && maVoix() ? '<button class="btn" data-reexamen="' + h(d.c) + '">' + (d.r ? 'Changer la date de réexamen' : 'Date de réexamen') + '</button>' : '')
       + (id ? '<a class="btn" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/open?id=' + encodeURIComponent(id) + '">Ouvrir</a>' : '') + '</div></div>'; }).join('');
 }
 function carteHab(x) {
   const v = R.votes.find(y => y.h === x.num), voix = maVoix();
-  return '<div class="carte"><b>' + h(x.nom) + '</b><p><span class="niv b' + x.n + '">' + h((R.mins[x.m] || '') + ' : ' + NIV[x.n]) + '</span>' + (x.oui ? '<span class="niv b1">A répondu OUI : lis sa fiche</span>' : '') + '</p><p class="petit">' + h(x.code) + ', ' + (x.etat === 'À accorder' ? (x.signe ? 'signée le ' + h(x.signe) : 'pas encore signée') : h(x.etat.toLowerCase()) + ', ' + (x.fin ? 'jusqu’au ' + fr(x.fin) : 'sans limite')) + '</p><div class="actions">'
+  return '<div class="carte"><b>' + h(x.nom) + '</b><p><span class="niv b' + x.n + '">' + h((R.mins[x.m] || '') + ' : ' + NIV[x.n]) + '</span>' + (x.oui ? '<span class="niv b1">A répondu OUI : lis sa fiche</span>' : '') + '</p><p class="petit">' + h(x.code) + ', ' + (x.etat === 'À accorder' ? (x.signe ? 'signée le ' + h(x.signe) : x.envoi ? 'envoyée à signer le ' + h(x.envoi) : 'pas encore envoyée') : h(x.etat.toLowerCase()) + ', ' + (x.fin ? 'jusqu’au ' + fr(x.fin) : 'sans limite')) + '</p><div class="actions">'
     + (x.etat === 'À accorder' && x.signe && voix && !v && x.k !== moi ? '<button class="btn fort" data-accorder="' + h(x.num) + '">Demander l’accord</button>' : '') + (v ? '<span class="petit">Vote n° ' + v.num + ' ouvert</span>' : '')
+    + (voix && x.etat === 'À accorder' && !x.signe ? '<button class="btn" data-renvoyer="' + h(x.num) + '">Renvoyer le lien</button>' : '')
     + (voix ? '<button class="btn" data-revoquer="' + h(x.num) + '">' + (x.etat === 'À accorder' ? 'Abandonner' : 'Révoquer') + '</button>' : '') + '</div></div>';
 }
-function vHabs() { return '<p class="petit">Accorder demande deux voix. Révoquer n’en demande qu’une. Les fiches se préparent dans la console du compte Gouvernement.</p>' + (R.habs.map(carteHab).join('') || '<p class="petit">Aucune habilitation.</p>'); }
+function vHabs() { return '<p class="petit">Accorder demande deux voix. Révoquer n’en demande qu’une. Pour préparer une fiche, ouvre la personne dans Effectifs.</p>' + (R.habs.map(carteHab).join('') || '<p class="petit">Aucune habilitation.</p>'); }
 let mails = {};
 function vEff() {
   const E = R.eff || {l: []}, voix = maVoix();
@@ -143,6 +210,7 @@ function vEff() {
     + (x.mail && !mails[x.p] ? '<button class="btn" data-voirmail="' + x.p + '">Voir l’adresse</button>' : '')
     + (voix && x.nom ? '<button class="btn" data-mail="' + x.p + '">' + (x.mail ? 'Changer l’adresse' : 'Ajouter son adresse') + '</button>' : '')
     + (voix && x.a.length ? x.a.map(y => '<button class="btn" data-oter="' + x.p + '" data-m="' + y[0] + '">Retirer l’accès (' + h(R.mins[y[0]] || '') + ')</button>').join('') : '')
+    + (voix && x.mail && x.nom && !x.c ? '<button class="btn fort" data-hab="' + x.p + '">Préparer une habilitation</button>' : '')
     + (voix && x.mail && !x.c ? '<button class="btn" data-depart="' + x.p + '">Départ</button>' : '') + '</div></div>';
   const a = E.l.filter(x => x.e.length), b = E.l.filter(x => !x.e.length);
   return '<p class="petit">Les noms et les fonctions viennent de Statarion et de l’IRI. Une fonction ne donne jamais un accès toute seule. Mis à jour toutes les trente minutes.</p>'
@@ -160,12 +228,12 @@ function vNous() {
 }
 function vJournal() { return '<div class="carte">' + (R.journal.map(l => '<p>' + h(l[2]) + (l[3] ? ' : ' + h(titres && titres[l[3]] ? l[3] + ', ' + titres[l[3]].t : l[3]) : '') + '<span class="petit"><br>' + h(l[1]) + ', ' + h(l[0]) + '</span></p>').join('') || '<p class="petit">Rien pour l’instant.</p>') + '</div>'; }
 
-/* ---- Actions : on choisit, puis Google confirme cette action précise ---- */
+/* ---- Actions : on choisit, puis l'empreinte signe cette action précise ---- */
 function ouvrir(x) { const d = $('#dlg'); d.innerHTML = x; if (!d.open) d.showModal(); }
 const pied = t => '<div id="de"></div><div class="pied"><button class="btn" data-fermer>Annuler</button><button class="btn fort" id="suite">' + t + '</button></div>';
 /* champs : html du formulaire. lireChamps : renvoie les valeurs, ou un texte d'erreur. */
 function preparer(titre, texte, champs, lireChamps, type) {
-  ouvrir('<h2>' + h(titre) + '</h2>' + texte + champs + pied('Continuer'));
+  ouvrir('<h2>' + h(titre) + '</h2>' + texte + champs + pied('Valider avec l’empreinte'));
   $('#suite').onclick = () => {
     const p = lireChamps();
     if (typeof p === 'string') { $('#de').innerHTML = '<div class="erreur">' + h(p) + '</div>'; return; }
@@ -173,12 +241,13 @@ function preparer(titre, texte, champs, lireChamps, type) {
   };
 }
 async function confirmer(titre, type, p) {
-  const action = JSON.stringify(Object.assign({}, p, {id: crypto.randomUUID(), type, t: Date.now()}));
-  const o = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(action)));
-  const nonce = btoa(String.fromCharCode(...o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  ouvrir('<h2>' + h(titre) + '</h2><p>Confirme avec ton compte Google. Cette connexion ne sert que pour cette action.</p><div class="google" id="gc"></div><div id="de"></div><div class="pied"><button class="btn" data-fermer>Annuler</button></div>');
-  try { await boutonGoogle($('#gc'), nonce, 'continue_with', j => envoyer(titre, type, action, j)); }
-  catch (e) { $('#de').innerHTML = '<div class="erreur">' + h(e.message) + '</div>'; }
+  const action = nouvelle(type, p), t = tour;
+  try { const preuve = await signer(action); if (t === tour) envoyer(titre, type, action, preuve); }
+  catch (e) {
+    if (t !== tour) return;
+    if ($('#dlg').open && $('#de')) $('#de').innerHTML = '<div class="erreur">' + h(e.message) + '</div>';
+    else { avis = [{titre, texte: e.message, ok: false}].concat(avis).slice(0, 4); bandeau(); }
+  }
 }
 /* La demande part, la fenêtre se ferme : on peut continuer pendant que la console répond. */
 let cours = [], avis = [];
@@ -186,15 +255,16 @@ function bandeau() {
   $('#avis').innerHTML = cours.map(c => '<div class="carte encours" role="status">En cours : ' + h(c.titre) + '…</div>').join('')
     + avis.map((x, i) => '<div class="' + (x.ok ? 'ok' : 'erreur') + ' avis" role="status"><span><b>' + h(x.titre) + '</b><br>' + h(x.texte) + '</span><button class="btn clair" data-avis="' + i + '" aria-label="Fermer ce message">Fermer</button></div>').join('');
 }
-async function envoyer(titre, type, action, j) {
+async function envoyer(titre, type, action, preuve) {
   const t = tour, c = {titre}, debut = Date.now(), dire = (ok, texte) => { if (t !== tour) return; cours = cours.filter(x => x !== c); avis = [{titre, texte, ok}].concat(avis).slice(0, 4); bandeau(); };
-  $('#dlg').close(); cours.push(c); bandeau();
+  if ($('#dlg').open) $('#dlg').close();
+  cours.push(c); bandeau();
   try {
-    const {id} = await guichet({a: 'agir', jeton: j, action});
+    const {id} = await guichet({a: 'agir', action, preuve});
     while (t === tour && Date.now() - debut < 5 * 60000) {
       await new Promise(z => setTimeout(z, Date.now() - debut < 40000 ? 1500 : 4000));
       let r;
-      try { r = await guichet({a: 'suivi', jeton, id}); } catch (e) { if (e.fin) throw e; continue; }
+      try { r = await guichet({a: 'suivi', s: session, id}); } catch (e) { if (e.fin) throw e; continue; }
       if (r.etat !== 'fait') continue;
       const x = JSON.parse(r.resultat);
       if (t !== tour) return;
@@ -226,7 +296,11 @@ document.addEventListener('click', ev => {
   const x = b.dataset;
   if ('fermer' in x) { $('#dlg').close(); return; }
   if (x.avis) { avis.splice(+x.avis, 1); bandeau(); return; }
-  if (b.id === 'quitter') { if (window.google) window.google.accounts.id.disableAutoSelect(); quitter(''); return; }
+  if (b.id === 'quitter') { quitter(''); return; }
+  if (b.id === 'ouvrir') { ouvrirSession(); return; }
+  if (b.id === 'nouvel') { enregistrer(); return; }
+  if (b.id === 'creer') { creerCle(); return; }
+  if (b.id === 'retourEntree') { entree(''); return; }
   if (x.v) { vue = x.v; dessiner(); scrollTo(0, 0); return; }
   if ('relire' in x) { actualiser(); return; }
   if ('cacher' in x) { cacherTitres(); dessiner(); return; }
@@ -246,6 +320,14 @@ document.addEventListener('click', ev => {
   if (x.mail) { const y = pers(x.mail); preparer('Adresse de ' + y.nom, '<p>Elle sera écrite dans « mail gouvernement ». Aucun accès n’est donné.</p>', '<label for="ca">Adresse mail</label><input id="ca" type="email" autocomplete="off">', () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('#ca').value.trim()) ? {p: y.p, mail: $('#ca').value.trim()} : 'Adresse invalide.', 'mail'); }
   if (x.oter) { const y = pers(x.oter); preparer('Retirer un accès', '<p>' + h(y.nom || 'Adresse non reliée') + ' : ' + h(R.mins[x.m] || '') + '</p><p>S’il existe une fiche pour cet accès, utilise plutôt « Révoquer » dans Habilitations.</p>', champMotif, () => lireMotif({p: y.p, m: +x.m}), 'oter'); }
   if (x.depart) { const y = pers(x.depart); preparer('Départ de ' + (y.nom || 'cette adresse'), '<p>Tous ses accès sont coupés, ses fiches sont archivées et son adresse est effacée de la liste.</p>', champMotif, () => lireMotif({p: y.p}), 'depart'); }
+  if (x.hab) {
+    const y = pers(x.hab), o = (v, t) => '<option value="' + v + '">' + h(t) + '</option>';
+    preparer('Habilitation de ' + y.nom, '<p>Son identité et sa fonction viennent de l’IRI et de Statarion. La personne reçoit tout de suite un lien pour signer. L’accès demandera ensuite deux voix.</p>', '<label for="hm">Ministère</label><select id="hm">' + o('', 'Choisir…') + Object.keys(R.mins).filter(m => +m < 11).map(m => o(m, R.mins[m])).join('') + '</select><label for="hn">Niveau</label><select id="hn">' + o('', 'Choisir…') + [3, 2, 1].map(n => o(n, NIV[n])).join('') + '</select><label for="hd">Durée</label><select id="hd">' + o(6, '6 mois') + o(3, '3 mois') + o(12, '1 an') + o(0, 'Sans limite') + '</select>',
+      () => $('#hm').value && $('#hn').value ? {p: y.p, m: +$('#hm').value, n: +$('#hn').value, mois: +$('#hd').value} : 'Choisis un ministère et un niveau.', 'preparer');
+  }
+  if (x.renvoyer) { const y = R.habs.find(z => z.num === x.renvoyer); preparer('Renvoyer le lien', '<p>' + h(y.nom) + ' reçoit un nouveau lien. L’ancien ne marchera plus.</p>', '', () => ({num: y.num}), 'renvoyer'); }
+  if (x.reexamen) { const d = doc(x.reexamen); preparer('Date de réexamen', '<p class="titre">' + h(titreDoc(d)) + '</p><p>Le document reviendra dans « À faire » trente jours avant.</p>', '<label for="cr">Date</label><input id="cr" type="date" value="' + h(d.r || '') + '">' + (d.r ? '<p class="petit">Vide la date pour ne plus prévoir de réexamen.</p>' : ''), () => $('#cr').value || d.r ? {doc: d.c, date: $('#cr').value} : 'Choisis une date.', 'reexamen'); }
+  if (x.proposer) { const d = doc(x.proposer), pub = d.v.cible === 4; preparer('Proposer la déclassification', '<p class="titre">' + h(titreDoc(d)) + '</p><p>' + niv(d.n) + ' vers ' + niv(d.v.cible) + '. L’original garde son niveau. Il faut deux voix.</p>', pub ? champPublic : '', () => pub && $('#cp').value.trim() !== 'PUBLIC' ? 'Écris PUBLIC pour confirmer.' : {doc: d.c, cible: d.v.cible, motif: d.v.motif, confirme: pub ? 'PUBLIC' : ''}, 'niveau'); }
   if (x.abandon) preparer('Retirer la demande n° ' + x.abandon, '<p>Le vote est fermé sans suite.</p>', '', () => ({num: +x.abandon}), 'abandon');
   if ('retour' in x) preparer('Je suis de retour', '<p>Tu reprends ta voix. Ton conseiller ne pourra plus voter à ta place.</p>', '', () => ({}), 'retour');
   const date = '<label for="cd">Date de retour</label><input id="cd" type="date">';
@@ -254,7 +336,8 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('input', ev => { const k = {q: 'q', fm: 'm', fn: 'n'}[ev.target.id]; if (k) { F[k] = ev.target.value; $('#liste').innerHTML = liste(); } });
 /* Relevé rafraîchi toutes les deux minutes, seulement si la page est regardée et qu'aucune fenêtre n'est ouverte. */
-setInterval(() => { if (jeton && R && !document.hidden && !$('#dlg').open && document.activeElement.id !== 'q') actualiser(true); }, 120000);
+['pointerdown', 'keydown'].forEach(n => document.addEventListener(n, activite, {passive: true}));
+setInterval(() => { if (session && R && !document.hidden && !$('#dlg').open && document.activeElement.id !== 'q') actualiser(true); }, 120000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 /* Refuse de s'afficher à l'intérieur d'un autre site. */
 if (window.top !== window.self) document.body.textContent = 'Ouvre l’application directement.';
