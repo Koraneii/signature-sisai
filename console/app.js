@@ -64,7 +64,7 @@ function entree(message) {
   }).catch(e => { $('#g').innerHTML = '<div class="erreur">' + h(e.message) + '</div>'; });
 }
 function quitter(message) {
-  tour++; jeton = ''; moi = ''; R = null; version = ''; cacherTitres(); cours = []; avis = []; bandeau();
+  tour++; jeton = ''; moi = ''; R = null; version = ''; cacherTitres(); cours = []; avis = []; mails = {}; bandeau();
   if ($('#dlg').open) $('#dlg').close();
   $('#dlg').innerHTML = '';
   entree(message);
@@ -80,13 +80,13 @@ const aVoter = () => R.votes.filter(v => { const x = maVoixPour(v); return x && 
 const objet = v => titres && titres[v.objet] ? v.objet + ' : ' + titres[v.objet].t : v.objet;
 
 /* ---- Pages ---- */
-const PAGES = {faire: 'À faire', docs: 'Documents', habs: 'Habilitations', nous: 'Absences', journal: 'Journal'};
+const PAGES = {faire: 'À faire', docs: 'Documents', habs: 'Habilitations', eff: 'Effectifs', nous: 'Absences', journal: 'Journal'};
 function dessiner() {
   if (!R) return;
   const n = aVoter().length;
   $('#mode').textContent = R.mode === 'COMPLET' ? '' : 'Mode essai';
   $('#nav').innerHTML = Object.keys(PAGES).map(k => '<button data-v="' + k + '" aria-selected="' + (k === vue) + '">' + PAGES[k] + (k === 'faire' && n ? ' (' + n + ')' : '') + '</button>').join('');
-  $('#vue').innerHTML = {faire: vFaire, docs: vDocs, habs: vHabs, nous: vNous, journal: vJournal}[vue]();
+  $('#vue').innerHTML = {faire: vFaire, docs: vDocs, habs: vHabs, eff: vEff, nous: vNous, journal: vJournal}[vue]();
 }
 function carteVote(v) {
   const x = maVoixPour(v), peut = x && !v.voix[x] && !mienne(v), c = R.habs.find(y => y.num === v.h);
@@ -105,6 +105,7 @@ function vFaire() {
   s += '<h2>Ton vote est attendu</h2>' + (a.map(carteVote).join('') || '<p class="petit">Rien en attente.</p>');
   if (b.length) s += '<h2>Autres votes ouverts</h2>' + b.map(carteVote).join('');
   if (att.length) s += '<h2>Fiches en préparation</h2>' + att.map(carteHab).join('');
+  if (R.ronde && R.ronde.nb) s += '<h2>Ronde de nuit</h2><div class="carte"><p class="petit">' + h(R.ronde.le) + ', ' + R.ronde.nb + ' alerte' + (R.ronde.nb > 1 ? 's' : '') + '</p>' + R.ronde.l.map(x => '<p>' + h(x.t) + (x.o ? ' : ' + h(titres && titres[x.o] ? x.o + ', ' + titres[x.o].t : x.o) : '') + '</p>').join('') + '</div>';
   if (fin.length) s += '<h2>Habilitations qui se terminent</h2>' + fin.map(carteHab).join('');
   if (R.finis.length) s += '<h2>Votes terminés</h2><div class="carte">' + R.finis.slice(0, 6).map(v => '<p>' + h(v.etat) + ' : ' + h(v.quoi) + '<span class="petit"><br>N° ' + v.num + ', ' + h(objet(v)) + ', ' + h(v.le) + '</span></p>').join('') + '</div>';
   return s + '<div class="actions"><button class="btn" data-relire>Actualiser</button></div>';
@@ -132,6 +133,22 @@ function carteHab(x) {
     + (voix ? '<button class="btn" data-revoquer="' + h(x.num) + '">' + (x.etat === 'À accorder' ? 'Abandonner' : 'Révoquer') + '</button>' : '') + '</div></div>';
 }
 function vHabs() { return '<p class="petit">Accorder demande deux voix. Révoquer n’en demande qu’une. Les fiches se préparent dans la console du compte Gouvernement.</p>' + (R.habs.map(carteHab).join('') || '<p class="petit">Aucune habilitation.</p>'); }
+let mails = {};
+function vEff() {
+  const E = R.eff || {l: []}, voix = maVoix();
+  if (E.erreur) return '<div class="erreur">Effectifs illisibles : ' + h(E.erreur) + '</div>';
+  const carte = x => '<div class="carte"><b>' + h(x.nom || 'Adresse non reliée') + '</b><p>' + (h(x.f) || '<span class="petit">Sans fonction</span>') + '</p>' + x.e.map(t => '<p><span class="niv b2">' + h(t) + '</span></p>').join('')
+    + '<p>' + (x.c ? '<span class="niv b0">Consulat</span>' : '') + (x.a.map(y => '<span class="niv b' + y[1] + '">' + h((R.mins[y[0]] || '') + ' : ' + NIV[y[1]]) + '</span>').join('') || (x.c ? '' : '<span class="petit">Aucun accès</span>')) + '</p>'
+    + '<p class="petit">' + (mails[x.p] ? h(mails[x.p]) : x.mail ? 'Adresse enregistrée' : 'Pas d’adresse') + '</p><div class="actions">'
+    + (x.mail && !mails[x.p] ? '<button class="btn" data-voirmail="' + x.p + '">Voir l’adresse</button>' : '')
+    + (voix && x.nom ? '<button class="btn" data-mail="' + x.p + '">' + (x.mail ? 'Changer l’adresse' : 'Ajouter son adresse') + '</button>' : '')
+    + (voix && x.a.length ? x.a.map(y => '<button class="btn" data-oter="' + x.p + '" data-m="' + y[0] + '">Retirer l’accès (' + h(R.mins[y[0]] || '') + ')</button>').join('') : '')
+    + (voix && x.mail && !x.c ? '<button class="btn" data-depart="' + x.p + '">Départ</button>' : '') + '</div></div>';
+  const a = E.l.filter(x => x.e.length), b = E.l.filter(x => !x.e.length);
+  return '<p class="petit">Les noms et les fonctions viennent de Statarion et de l’IRI. Une fonction ne donne jamais un accès toute seule. Mis à jour toutes les trente minutes.</p>'
+    + (a.length ? '<h2>Écarts à examiner (' + a.length + ')</h2>' + a.map(carte).join('') : '') + '<h2>En règle</h2>' + (b.map(carte).join('') || '<p class="petit">Personne.</p>');
+}
+const pers = p => R.eff.l.find(x => x.p === p);
 function vNous() {
   const g = gens(moi);
   return R.gens.map(x => {
@@ -182,6 +199,7 @@ async function envoyer(titre, type, action, j) {
       const x = JSON.parse(r.resultat);
       if (t !== tour) return;
       if (!x.ok) { dire(false, x.erreur); return; }
+      if (type === 'voirMail') { const p = JSON.parse(action).p; mails[p] = x.mail; setTimeout(() => { delete mails[p]; if (R) dessiner(); }, 10 * 60000); cours = cours.filter(y => y !== c); bandeau(); dessiner(); return; }
       if (type === 'titres') {
         titres = x.titres; clearTimeout(minuterie);
         minuterie = setTimeout(() => { cacherTitres(); dessiner(); etat('Les titres Secret défense sont de nouveau masqués.'); }, 10 * 60000);
@@ -224,6 +242,10 @@ document.addEventListener('click', ev => {
   if (x.accorder) { const y = R.habs.find(z => z.num === x.accorder); preparer('Demander l’accord', '<p>' + h(y.nom) + '<br>' + h(R.mins[y.m] || '') + ' ' + niv(y.n) + '</p>' + (y.oui ? '<div class="erreur">Cette personne a répondu OUI à une question de sécurité. Lis sa fiche avant de voter.</div>' : '') + '<p>Ta voix compte tout de suite. Il en faut une deuxième.</p>', '', () => ({num: y.num}), 'accorder'); }
   if (x.revoquer) { const y = R.habs.find(z => z.num === x.revoquer); preparer((y.etat === 'À accorder' ? 'Abandonner la fiche de ' : 'Révoquer ') + y.nom, '<p>' + (y.etat === 'À accorder' ? 'La fiche part à la corbeille.' : 'L’accès est coupé, la fiche est marquée RÉVOQUÉ et archivée.') + '</p>', champMotif, () => lireMotif({num: y.num}), 'revoquer'); }
   if (x.oui || x.non) { const v = R.votes.find(z => z.num === +(x.oui || x.non)), pub = x.oui && v.vers === 4; preparer((x.oui ? 'Voter oui' : 'Voter non') + ', n° ' + v.num, '<p>' + h(v.quoi) + '<br><span class="titre">' + h(objet(v)) + '</span></p><p class="petit">Motif : ' + h(v.motif) + '</p>', pub ? champPublic : '', () => pub && $('#cp').value.trim() !== 'PUBLIC' ? 'Écris PUBLIC pour confirmer.' : {num: v.num, oui: !!x.oui, confirme: pub ? 'PUBLIC' : ''}, 'vote'); }
+  if (x.voirmail) confirmer('Voir l’adresse de ' + (pers(x.voirmail).nom || 'cette personne'), 'voirMail', {p: x.voirmail});
+  if (x.mail) { const y = pers(x.mail); preparer('Adresse de ' + y.nom, '<p>Elle sera écrite dans « mail gouvernement ». Aucun accès n’est donné.</p>', '<label for="ca">Adresse mail</label><input id="ca" type="email" autocomplete="off">', () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('#ca').value.trim()) ? {p: y.p, mail: $('#ca').value.trim()} : 'Adresse invalide.', 'mail'); }
+  if (x.oter) { const y = pers(x.oter); preparer('Retirer un accès', '<p>' + h(y.nom || 'Adresse non reliée') + ' : ' + h(R.mins[x.m] || '') + '</p><p>S’il existe une fiche pour cet accès, utilise plutôt « Révoquer » dans Habilitations.</p>', champMotif, () => lireMotif({p: y.p, m: +x.m}), 'oter'); }
+  if (x.depart) { const y = pers(x.depart); preparer('Départ de ' + (y.nom || 'cette adresse'), '<p>Tous ses accès sont coupés, ses fiches sont archivées et son adresse est effacée de la liste.</p>', champMotif, () => lireMotif({p: y.p}), 'depart'); }
   if (x.abandon) preparer('Retirer la demande n° ' + x.abandon, '<p>Le vote est fermé sans suite.</p>', '', () => ({num: +x.abandon}), 'abandon');
   if ('retour' in x) preparer('Je suis de retour', '<p>Tu reprends ta voix. Ton conseiller ne pourra plus voter à ta place.</p>', '', () => ({}), 'retour');
   const date = '<label for="cd">Date de retour</label><input id="cd" type="date">';
