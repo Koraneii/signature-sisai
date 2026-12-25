@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+<title>Fiche d’habilitation</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f7;color:#1b2430;font:16px/1.5 system-ui,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:#1f3a5f;color:#fff;padding:16px 20px}
+header div,main{max-width:640px;margin:auto}
+header b{font-size:19px}header span{display:block;font-size:14px;opacity:.85}
+main{padding:18px 16px 60px}
+.boite{background:#fff;border:1px solid #dde1e7;border-radius:10px;padding:16px;margin-bottom:14px}
+h1{font-size:18px;margin:0 0 10px}
+dl{display:grid;grid-template-columns:minmax(110px,auto) 1fr;gap:6px 14px;margin:0}
+dt{color:#5c6776}dd{margin:0;overflow-wrap:anywhere}
+fieldset{border:0;border-top:1px solid #edf0f3;margin:0;padding:14px 0}
+legend{float:left;width:100%;padding:0;margin-bottom:8px}
+fieldset label{display:inline-flex;align-items:center;gap:8px;margin-right:24px;padding:6px 0}
+input[type=radio],input[type=checkbox]{width:20px;height:20px;flex:none;margin:0}
+.champ{display:block;font-weight:600;margin:12px 0 5px}
+input[type=text]{width:100%;font:inherit;padding:10px;border:1px solid #c9d0d9;border-radius:7px}
+.cert{display:flex;gap:10px;align-items:flex-start;margin:0 0 6px}
+button{font:inherit;font-weight:600;width:100%;padding:12px;border:0;border-radius:8px;background:#1f3a5f;color:#fff;cursor:pointer;margin-top:14px}
+button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #6ea3e0;outline-offset:1px}
+.erreur{background:#fbeaec;border:1px solid #e3b5bb;color:#6d1220;border-radius:8px;padding:12px;margin-top:12px}
+.ok{background:#e8f4ec;border:1px solid #b7d9c2;color:#1f5733;border-radius:8px;padding:14px}
+.petit{font-size:14px;color:#5c6776}
+</style>
+</head>
+<body>
+<header><div><b>Empire Consulaire de Wôzorfôz</b><span>Fiche d’habilitation</span></div></header>
+<main id="page"></main>
+<script>
+/* Adresse du projet Google « Signature SISAI ». Elle finit par /exec. */
+const SERVICE = 'https://script.google.com/macros/s/AKfycbw4M4gmLbXrCmUc0Enqf2QHx5ElMOJwSf_jtV8ValUxNt0sZvj0KJkFAmOEQcjMUsaS/exec';
+
+/* Le lien porte un code après « # » : il n'est jamais envoyé au site qui héberge la page. */
+const JETON = (/[#&]t=([0-9a-f]{64})(?:&|$)/.exec(location.hash) || [])[1] || '';
+/* Aucun cookie n'est envoyé : Google ne voit pas les comptes ouverts dans le navigateur. */
+async function demander(d) {
+  let r;
+  try {
+    const x = await fetch(SERVICE.replace(/\/a\/macros\/[^\/]+\//, '/macros/'), {method: 'POST', credentials: 'omit', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(d)});
+    r = await x.json();
+  } catch (e) { throw new Error('Connexion impossible. Vérifie ta connexion et réessaie.'); }
+  if (!r.ok) throw new Error(r.erreur);
+  return r;
+}
+const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = s => document.querySelector(s);
+const Q = ['Toi ou ton conjoint, as-tu été sollicité en dehors de tes fonctions pour fournir des informations sensibles ?',
+  'As-tu subi des pressions, toi ou un membre de ta famille, après un incident survenu à l’étranger ?',
+  'As-tu été approché par un service de renseignement ou de sécurité étranger ?',
+  'As-tu des proches parents à l’étranger, ou des relations suivies avec des ressortissants étrangers ?'];
+const PLUS = {naissance:'Date de naissance RP (mois et année)', sexe:'Sexe', iri:'Numéro IRI', fonction:'Fonction', grade:'Grade militaire, si tu en as un', poste:'En poste depuis (mois et année)'};
+const pied = '<p class="petit">Document de jeu de rôle (Minecraft). Réponds au nom de ton personnage : ne donne aucune information de ta vie réelle.</p>';
+const refuser = t => { $('#page').innerHTML = '<div class="boite">' + h(t) + '</div>'; };
+function afficher(D) {
+  const f = D.fiche;
+  $('#page').innerHTML = '<div class="boite"><h1>Ta fiche</h1><dl>' + f.lignes.map(l => '<dt>' + h(l[0]) + '</dt><dd>' + h(l[1]) + '</dd>').join('') + '</dl><p class="petit" style="margin-bottom:0">Une erreur ? Ne signe pas et préviens le Consulat.</p></div>'
+    + '<form id="f">' + (f.vides.length ? '<div class="boite"><h1>À compléter</h1>' + f.vides.map(k => '<label class="champ" for="p_' + h(k) + '">' + h(PLUS[k] || k) + '</label><input type="text" maxlength="80" id="p_' + h(k) + '" data-plus="' + h(k) + '">').join('') + '<p class="petit" style="margin-bottom:0">Tu peux laisser une case vide si elle ne te concerne pas.</p></div>' : '')
+    + '<div class="boite"><h1>Renseignements de sécurité</h1>' + Q.map((q, i) => '<fieldset><legend>' + (i + 1) + '. ' + q + '</legend><label><input type="radio" name="q' + (i + 1) + '" value="NON">Non</label><label><input type="radio" name="q' + (i + 1) + '" value="OUI">Oui</label></fieldset>').join('') + '</div>'
+    + '<div class="boite"><h1>Signature</h1><label class="cert"><input type="checkbox" id="c"><span>Je certifie que ces informations sont exactes et je demande cette habilitation.</span></label><label class="champ" for="n">Écris ton nom : ' + h(D.personne) + '</label><input type="text" id="n" autocomplete="off"><div id="e" role="alert"></div><button id="b">Signer la fiche</button></div></form>' + pied;
+  $('#f').onsubmit = ev => {
+    ev.preventDefault();
+    const r = {certifie: $('#c').checked, nom: $('#n').value, plus: {}};
+    for (let i = 1; i < 5; i++) { const x = $('input[name=q' + i + ']:checked'); r['q' + i] = x ? x.value : ''; }
+    document.querySelectorAll('[data-plus]').forEach(x => r.plus[x.dataset.plus] = x.value);
+    $('#e').innerHTML = ''; $('#b').disabled = true; $('#b').textContent = 'Signature en cours…';
+    demander({action: 'signer', jeton: JETON, reponse: r}).then(x => { const q = x.quand; $('#page').innerHTML = '<div class="ok"><b>Fiche signée le ' + h(q) + '.</b><br>Le Consulat va l’examiner. Ton accès n’est pas encore ouvert. Tu peux fermer cette page.</div>'; scrollTo(0, 0); })
+      .catch(x => { $('#e').innerHTML = '<div class="erreur">' + h(x && x.message || x) + '</div>'; $('#b').disabled = false; $('#b').textContent = 'Signer la fiche'; });
+  };
+}
+if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(SERVICE)) refuser('Cette page n’est pas encore réglée : il manque l’adresse du service.');
+else if (!JETON) refuser('Ce lien est incomplet. Ouvre-le directement depuis le mail reçu.');
+else { refuser('Chargement de ta fiche…'); demander({action: 'lire', jeton: JETON}).then(afficher).catch(e => refuser(e.message)); }
+</script>
+</body>
+</html>
