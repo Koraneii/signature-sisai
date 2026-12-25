@@ -54,7 +54,7 @@ async function boutonGoogle(ou, nonce, texte, suite) {
 }
 function entree(message) {
   $('#nav').hidden = true; $('#quitter').hidden = true; $('#mode').textContent = ''; etat('');
-  $('#vue').innerHTML = '<div class="entree"><h2>Accès réservé au haut gouvernement</h2>' + (message ? '<div class="erreur">' + h(message) + '</div>' : '') + '<div class="google" id="g"></div><p class="petit">Connecte-toi avec l’adresse enregistrée pour toi. La session dure une heure au plus.</p></div>';
+  $('#vue').innerHTML = '<div class="entree"><img src="icone-192.png" alt="" width="96" height="96" class="embleme"><h2>Accès réservé au haut gouvernement</h2>' + (message ? '<div class="erreur">' + h(message) + '</div>' : '') + '<div class="google" id="g"></div><p class="petit">Connecte-toi avec l’adresse enregistrée pour toi. La session dure une heure au plus.</p></div>';
   boutonGoogle($('#g'), '', 'signin_with', async j => {
     jeton = j; etat('Connexion…');
     try { await lire(); } catch (e) { jeton = ''; entree(e.message); return; }
