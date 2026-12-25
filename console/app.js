@@ -10,7 +10,7 @@ const plat = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').rep
 const fr = d => d ? d.split('-').reverse().join('/') : 'sans limite';
 const niv = n => '<span class="niv b' + n + '">' + NIV[n] + '</span>';
 /* Rien n'est écrit sur l'appareil : fermer la page efface tout. */
-let jeton = '', moi = '', R = null, version = '', vue = 'faire', F = {q: '', m: '', n: ''}, titres = null, minuterie = 0, occupe = false, tour = 0;
+let jeton = '', moi = '', R = null, version = '', vue = 'faire', F = {q: '', m: '', n: ''}, titres = null, minuterie = 0, tour = 0;
 
 /* ---- Guichet ---- */
 async function guichet(d) {
@@ -64,7 +64,7 @@ function entree(message) {
   }).catch(e => { $('#g').innerHTML = '<div class="erreur">' + h(e.message) + '</div>'; });
 }
 function quitter(message) {
-  tour++; jeton = ''; moi = ''; R = null; version = ''; cacherTitres(); occupe = false;
+  tour++; jeton = ''; moi = ''; R = null; version = ''; cacherTitres(); cours = []; avis = []; bandeau();
   if ($('#dlg').open) $('#dlg').close();
   $('#dlg').innerHTML = '';
   entree(message);
@@ -163,28 +163,39 @@ async function confirmer(titre, type, p) {
   try { await boutonGoogle($('#gc'), nonce, 'continue_with', j => envoyer(titre, type, action, j)); }
   catch (e) { $('#de').innerHTML = '<div class="erreur">' + h(e.message) + '</div>'; }
 }
+/* La demande part, la fenêtre se ferme : on peut continuer pendant que la console répond. */
+let cours = [], avis = [];
+function bandeau() {
+  $('#avis').innerHTML = cours.map(c => '<div class="carte encours" role="status">En cours : ' + h(c.titre) + '…</div>').join('')
+    + avis.map((x, i) => '<div class="' + (x.ok ? 'ok' : 'erreur') + ' avis" role="status"><span><b>' + h(x.titre) + '</b><br>' + h(x.texte) + '</span><button class="btn clair" data-avis="' + i + '" aria-label="Fermer ce message">Fermer</button></div>').join('');
+}
 async function envoyer(titre, type, action, j) {
-  if (occupe) return;
-  occupe = true;
-  const t = tour, fin = Date.now() + 5 * 60000, dire = (c, x) => { if (t !== tour) return; occupe = false; ouvrir('<h2>' + h(titre) + '</h2><div class="' + c + '">' + h(x) + '</div><div class="pied"><button class="btn fort" data-fermer>Fermer</button></div>'); };
-  ouvrir('<h2>' + h(titre) + '</h2><p role="status">Transmis. La console vérifie et agit dans la minute. Tu peux laisser cette fenêtre ouverte.</p>');
+  const t = tour, c = {titre}, debut = Date.now(), dire = (ok, texte) => { if (t !== tour) return; cours = cours.filter(x => x !== c); avis = [{titre, texte, ok}].concat(avis).slice(0, 4); bandeau(); };
+  $('#dlg').close(); cours.push(c); bandeau();
   try {
     const {id} = await guichet({a: 'agir', jeton: j, action});
-    while (t === tour && Date.now() < fin) {
-      await new Promise(z => setTimeout(z, 4000));
+    while (t === tour && Date.now() - debut < 5 * 60000) {
+      await new Promise(z => setTimeout(z, Date.now() - debut < 40000 ? 1500 : 4000));
       let r;
       try { r = await guichet({a: 'suivi', jeton, id}); } catch (e) { if (e.fin) throw e; continue; }
       if (r.etat !== 'fait') continue;
       const x = JSON.parse(r.resultat);
       if (t !== tour) return;
-      if (!x.ok) { dire('erreur', x.erreur); return; }
-      if (type === 'titres') { titres = x.titres; clearTimeout(minuterie); minuterie = setTimeout(() => { cacherTitres(); dessiner(); etat('Les titres Secret défense sont de nouveau masqués.'); }, 10 * 60000); occupe = false; $('#dlg').close(); dessiner(); etat('Titres visibles dix minutes.'); }
-      else dire('ok', x.message || 'Fait.');
-      actualiser(true);
+      if (!x.ok) { dire(false, x.erreur); return; }
+      if (type === 'titres') {
+        titres = x.titres; clearTimeout(minuterie);
+        minuterie = setTimeout(() => { cacherTitres(); dessiner(); etat('Les titres Secret défense sont de nouveau masqués.'); }, 10 * 60000);
+        cours = cours.filter(y => y !== c); bandeau(); dessiner(); etat('Titres visibles dix minutes.');
+        return;
+      }
+      dire(true, x.message || 'Fait.');
+      /* La réponse arrive un peu avant le nouveau relevé. */
+      const avant = version;
+      for (let n = 0; n < 12 && t === tour && version === avant; n++) { await new Promise(z => setTimeout(z, 2000)); if (!$('#dlg').open) await actualiser(true); }
       return;
     }
-    dire('erreur', 'Pas encore de réponse. La demande est enregistrée : regarde le journal dans quelques minutes avant de recommencer.');
-  } catch (e) { dire('erreur', e.message); }
+    dire(false, 'Pas encore de réponse. La demande est enregistrée : regarde le journal avant de recommencer.');
+  } catch (e) { if (t === tour && e.fin) { quitter(e.message); return; } dire(false, e.message); }
 }
 const champMotif = '<label for="cm">Motif</label><textarea id="cm" rows="3" maxlength="500" placeholder="Il reste dans le journal, visible par vous quatre."></textarea>';
 const lireMotif = p => { const m = $('#cm').value.trim(); return m.length < 5 ? 'Écris un motif.' : Object.assign({motif: m}, p); };
@@ -195,7 +206,8 @@ document.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
   const x = b.dataset;
-  if ('fermer' in x) { if (!occupe) $('#dlg').close(); return; }
+  if ('fermer' in x) { $('#dlg').close(); return; }
+  if (x.avis) { avis.splice(+x.avis, 1); bandeau(); return; }
   if (b.id === 'quitter') { if (window.google) window.google.accounts.id.disableAutoSelect(); quitter(''); return; }
   if (x.v) { vue = x.v; dessiner(); scrollTo(0, 0); return; }
   if ('relire' in x) { actualiser(); return; }
@@ -219,7 +231,6 @@ document.addEventListener('click', ev => {
   if (x.absencede) preparer('Absence imprévue de ' + gens(x.absencede).nom, '<p>L’autre Consul et le conseiller concerné doivent confirmer. ' + h(gens(x.absencede).nom) + ' reçoit un mail et peut signaler son retour à tout moment.</p>', date + champMotif, () => $('#cd').value ? lireMotif({de: x.absencede, retour: $('#cd').value}) : 'Choisis une date de retour.', 'absenceDe');
 });
 document.addEventListener('input', ev => { const k = {q: 'q', fm: 'm', fn: 'n'}[ev.target.id]; if (k) { F[k] = ev.target.value; $('#liste').innerHTML = liste(); } });
-$('#dlg').addEventListener('cancel', e => { if (occupe) e.preventDefault(); });
 /* Relevé rafraîchi toutes les deux minutes, seulement si la page est regardée et qu'aucune fenêtre n'est ouverte. */
 setInterval(() => { if (jeton && R && !document.hidden && !$('#dlg').open && document.activeElement.id !== 'q') actualiser(true); }, 120000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

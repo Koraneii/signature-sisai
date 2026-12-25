@@ -41,3 +41,7 @@ dialog h2{margin:0 0 6px;overflow-wrap:anywhere}
 a{color:var(--n3);overflow-wrap:anywhere}
 :focus-visible{outline:3px solid #6ea3e0;outline-offset:1px}
 @media(min-width:700px){.filtres{grid-template-columns:2fr 1fr 1fr}.filtres input{grid-column:auto}}
+
+.avis{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.avis .btn{flex:none}
+.encours{border-left:4px solid var(--n3)}
+#avis{position:sticky;top:104px;z-index:1}
