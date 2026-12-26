@@ -1,5 +1,5 @@
 'use strict';
-/* Console SISAI, version 5.2. Cette page ne contient ni donnée ni secret : tout est vérifié côté Google. */
+/* Console SISAI, version 5.2.1. Cette page ne contient ni donnée ni secret : tout est vérifié côté Google. */
 const GUICHET = 'https://script.google.com/macros/s/AKfycbwWv-8kbKE5obEQC4F_TtVEhngO81zPtURLD6a33kuj7zjzxzAxfWHStNrvUvSvxJScag/exec';
 const CLIENT_ID = '374260790545-t0d35r29nnnt9k6c913vqfhug6krsepo.apps.googleusercontent.com';
 const NIV = {1: 'Secret défense', 2: 'Secret', 3: 'Confidentiel', 4: 'Public'};
@@ -150,12 +150,16 @@ function dessiner() {
   $('#nav').innerHTML = Object.keys(PAGES).map(k => '<button data-v="' + k + '" aria-selected="' + (k === vue) + '">' + PAGES[k] + (k === 'faire' && n ? ' (' + n + ')' : '') + '</button>').join('');
   $('#vue').innerHTML = {faire: vFaire, docs: vDocs, habs: vHabs, eff: vEff, nous: vNous, journal: vJournal}[vue]();
 }
+/* Réponses OUI de la fiche : le sujet de chaque question, et la fiche à ouvrir. */
+const alerteOui = x => !x.oui ? '' : '<div class="erreur"><b>A répondu OUI</b>' + (Array.isArray(x.oui) ? x.oui.map(t => '<br>' + h(t)).join('') : '<br>Lis sa fiche.') + '</div>';
+const lienFiche = x => x.l ? '<a class="btn" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/open?id=' + encodeURIComponent(x.l) + '">Ouvrir la fiche</a>' : '';
 function carteVote(v) {
   const x = maVoixPour(v), peut = x && !v.voix[x] && !mienne(v), c = R.habs.find(y => y.num === v.h);
-  return '<div class="carte"><b>' + h(v.quoi.replace(/^./, c => c.toUpperCase())) + '</b><p class="titre">' + h(objet(v)) + (c ? ' : ' + h(c.nom) + ', ' + h(R.mins[c.m] || '') + ' ' + niv(c.n) + (c.oui ? '<span class="niv b1">A répondu OUI : lis sa fiche</span>' : '') : '') + '</p>'
+  return '<div class="carte"><b>' + h(v.quoi.replace(/^./, c => c.toUpperCase())) + '</b><p class="titre">' + h(objet(v)) + (c ? ' : ' + h(c.nom) + ', ' + h(R.mins[c.m] || '') + ' ' + niv(c.n) + '' : '') + '</p>'
+    + (c ? alerteOui(c) : '')
     + (v.de ? '<p>' + niv(v.de) + ' vers ' + niv(v.vers) + '</p>' : '') + '<p class="petit">Motif : ' + h(v.motif) + '</p>'
     + '<p class="petit">N° ' + v.num + ', demandé par ' + h(gens(v.auteur).nom) + ' le ' + h(v.cree) + '. ' + v.besoin.map(b => h(gens(b).nom) + ' : ' + (v.voix[b] ? (v.voix[b].oui ? 'oui' : 'non') + (v.voix[b].par !== b ? ' (par ' + h(gens(v.voix[b].par).nom) + ')' : '') : 'attendu')).join(', ') + '.</p>'
-    + '<div class="actions">' + (peut ? '<button class="btn fort" data-oui="' + v.num + '">Voter oui</button><button class="btn" data-non="' + v.num + '">Voter non</button>' : '') + (v.auteur === moi ? '<button class="btn" data-abandon="' + v.num + '">Retirer ma demande</button>' : '') + '</div>'
+    + '<div class="actions">' + (peut ? '<button class="btn fort" data-oui="' + v.num + '">Voter oui</button><button class="btn" data-non="' + v.num + '">Voter non</button>' : '') + (c ? lienFiche(c) : '') + (v.auteur === moi ? '<button class="btn" data-abandon="' + v.num + '">Retirer ma demande</button>' : '') + '</div>'
     + (mienne(v) ? '<p class="petit">C’est ta propre habilitation : tu ne peux pas voter.</p>' : '') + '</div>';
 }
 function vFaire() {
@@ -194,8 +198,9 @@ function liste() {
 }
 function carteHab(x) {
   const v = R.votes.find(y => y.h === x.num), voix = maVoix();
-  return '<div class="carte"><b>' + h(x.nom) + '</b><p><span class="niv b' + x.n + '">' + h((R.mins[x.m] || '') + ' : ' + NIV[x.n]) + '</span>' + (x.oui ? '<span class="niv b1">A répondu OUI : lis sa fiche</span>' : '') + '</p><p class="petit">' + h(x.code) + ', ' + (x.etat === 'À accorder' ? (x.signe ? 'signée le ' + h(x.signe) : x.envoi ? 'envoyée à signer le ' + h(x.envoi) : 'pas encore envoyée') : h(x.etat.toLowerCase()) + ', ' + (x.fin ? 'jusqu’au ' + fr(x.fin) : 'sans limite')) + '</p><div class="actions">'
+  return '<div class="carte"><b>' + h(x.nom) + '</b><p><span class="niv b' + x.n + '">' + h((R.mins[x.m] || '') + ' : ' + NIV[x.n]) + '</span>' + '</p>' + (x.etat === 'À accorder' || x.etat === 'Essai' ? alerteOui(x) : '') + '<p class="petit">' + h(x.code) + ', ' + (x.etat === 'À accorder' ? (x.signe ? 'signée le ' + h(x.signe) : x.envoi ? 'envoyée à signer le ' + h(x.envoi) : 'pas encore envoyée') : h(x.etat.toLowerCase()) + ', ' + (x.fin ? 'jusqu’au ' + fr(x.fin) : 'sans limite')) + '</p><div class="actions">'
     + (x.etat === 'À accorder' && x.signe && voix && !v && x.k !== moi ? '<button class="btn fort" data-accorder="' + h(x.num) + '">Demander l’accord</button>' : '') + (v ? '<span class="petit">Vote n° ' + v.num + ' ouvert</span>' : '')
+    + lienFiche(x)
     + (voix && x.etat === 'À accorder' && !x.signe ? '<button class="btn" data-renvoyer="' + h(x.num) + '">Renvoyer le lien</button>' : '')
     + (voix ? '<button class="btn" data-revoquer="' + h(x.num) + '">' + (x.etat === 'À accorder' ? 'Abandonner' : 'Révoquer') + '</button>' : '') + '</div></div>';
 }
@@ -313,7 +318,7 @@ document.addEventListener('click', ev => {
   }
   if (x.bloquer) { const d = doc(x.bloquer); preparer('Bloquer le téléchargement', '<p class="titre">' + h(titreDoc(d)) + '</p>' + (d.x ? '<div class="erreur">Ce type de fichier n’a pas d’aperçu : une fois bloqué, plus personne ne pourra l’utiliser.</div>' : '') + '<p>Le téléchargement, l’impression et la copie seront bloqués, même pour les personnes habilitées. Une capture d’écran reste possible.</p>', '', () => ({doc: d.c}), 'bloquer'); }
   if (x.debloquer) { const d = doc(x.debloquer); preparer('Autoriser le téléchargement', '<p class="titre">' + h(titreDoc(d)) + '</p><p>Il faut deux voix.</p>', champMotif, () => lireMotif({doc: d.c}), 'debloquer'); }
-  if (x.accorder) { const y = R.habs.find(z => z.num === x.accorder); preparer('Demander l’accord', '<p>' + h(y.nom) + '<br>' + h(R.mins[y.m] || '') + ' ' + niv(y.n) + '</p>' + (y.oui ? '<div class="erreur">Cette personne a répondu OUI à une question de sécurité. Lis sa fiche avant de voter.</div>' : '') + '<p>Ta voix compte tout de suite. Il en faut une deuxième.</p>', '', () => ({num: y.num}), 'accorder'); }
+  if (x.accorder) { const y = R.habs.find(z => z.num === x.accorder); preparer('Demander l’accord', '<p>' + h(y.nom) + '<br>' + h(R.mins[y.m] || '') + ' ' + niv(y.n) + '</p>' + alerteOui(y) + (y.oui ? '<p>Lis sa fiche avant de voter.</p>' : '') + '<p>Ta voix compte tout de suite. Il en faut une deuxième.</p>', '', () => ({num: y.num}), 'accorder'); }
   if (x.revoquer) { const y = R.habs.find(z => z.num === x.revoquer); preparer((y.etat === 'À accorder' ? 'Abandonner la fiche de ' : 'Révoquer ') + y.nom, '<p>' + (y.etat === 'À accorder' ? 'La fiche part à la corbeille.' : 'L’accès est coupé, la fiche est marquée RÉVOQUÉ et archivée.') + '</p>', champMotif, () => lireMotif({num: y.num}), 'revoquer'); }
   if (x.oui || x.non) { const v = R.votes.find(z => z.num === +(x.oui || x.non)), pub = x.oui && v.vers === 4; preparer((x.oui ? 'Voter oui' : 'Voter non') + ', n° ' + v.num, '<p>' + h(v.quoi) + '<br><span class="titre">' + h(objet(v)) + '</span></p><p class="petit">Motif : ' + h(v.motif) + '</p>', pub ? champPublic : '', () => pub && $('#cp').value.trim() !== 'PUBLIC' ? 'Écris PUBLIC pour confirmer.' : {num: v.num, oui: !!x.oui, confirme: pub ? 'PUBLIC' : ''}, 'vote'); }
   if (x.voirmail) confirmer('Voir l’adresse de ' + (pers(x.voirmail).nom || 'cette personne'), 'voirMail', {p: x.voirmail});
