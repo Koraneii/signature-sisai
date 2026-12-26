@@ -1,5 +1,5 @@
 'use strict';
-/* Console SISAI, version 5.2.1. Cette page ne contient ni donnée ni secret : tout est vérifié côté Google. */
+/* Console SISAI, version 5.2.2. Cette page ne contient ni donnée ni secret : tout est vérifié côté Google. */
 const GUICHET = 'https://script.google.com/macros/s/AKfycbwWv-8kbKE5obEQC4F_TtVEhngO81zPtURLD6a33kuj7zjzxzAxfWHStNrvUvSvxJScag/exec';
 const CLIENT_ID = '374260790545-t0d35r29nnnt9k6c913vqfhug6krsepo.apps.googleusercontent.com';
 const NIV = {1: 'Secret défense', 2: 'Secret', 3: 'Confidentiel', 4: 'Public'};
@@ -165,18 +165,23 @@ function carteVote(v) {
 function vFaire() {
   const a = aVoter(), b = R.votes.filter(v => !a.includes(v)), g = gens(moi), t = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
   const fin = R.habs.filter(x => x.etat === 'Active' && x.fin && x.fin <= t), att = R.habs.filter(x => x.etat === 'À accorder' && !R.votes.some(v => v.h === x.num));
-  let s = '<h2>Bonjour ' + h(g.nom) + '</h2>';
+  const cav = R.docs.filter(d => d.v && d.c && !R.votes.some(v => v.type === 'niveau' && (v.objet === d.c || v.objet === d.t))), reex = R.docs.filter(d => d.r && d.r <= t).sort((x, y) => x.r < y.r ? -1 : 1);
+  const alertes = R.ronde && R.ronde.nb || 0, agir = maVoix() ? cav.length + att.filter(x => x.signe && x.k !== moi).length + reex.length : 0, pl = (n, m) => n + ' ' + m + (n > 1 ? 's' : '');
+  const tuile = (n, m, v, c) => '<button class="tuile' + (c ? ' ' + c : '') + '" data-v="' + v + '"><b>' + n + '</b><span>' + m + '</span></button>', actives = R.habs.filter(x => x.etat === 'Active' || x.etat === 'Essai').length;
+  let s = '<div class="accueil"><img src="icone-192.png" alt=""><div><h2>Bonjour ' + h(g.nom) + '</h2><p>' + (a.length ? pl(a.length, 'vote') + (a.length > 1 ? ' t’attendent.' : ' t’attend.') : agir ? 'Aucun vote en attente, mais ' + pl(agir, 'action') + ' à mener.' : 'Rien ne t’attend.') + '</p></div></div>'
+    + '<div class="tuiles">' + tuile(R.docs.length, R.docs.length > 1 ? 'documents' : 'document', 'docs') + tuile(actives, actives > 1 ? 'habilitations actives' : 'habilitation active', 'habs') + tuile(R.votes.length, R.votes.length > 1 ? 'votes ouverts' : 'vote ouvert', 'votes', a.length ? 'chaud' : '') + (R.ronde ? tuile(alertes, 'alerte' + (alertes > 1 ? 's' : '') + ' de la ronde', 'ronde', alertes ? 'rouge' : '') : '') + '</div>'
+    + (R.docs.length ? '<div class="carte"><b>Documents par niveau</b><div class="barre" aria-hidden="true">' + [1, 2, 3, 4].map(n => { const k = R.docs.filter(d => d.n === n).length; return k ? '<i class="p' + n + '" style="flex-grow:' + k + '"></i>' : ''; }).join('') + '</div><div class="legende">' + [1, 2, 3, 4].map(n => '<button class="niv b' + n + '" data-filtre="' + n + '">' + NIV[n] + ' : ' + R.docs.filter(d => d.n === n).length + '</button>').join('') + '</div></div>' : '');
   if (g.pour) s += '<p class="petit">' + (maVoix() ? 'Tu portes la voix de ' + h(gens(g.pour).nom) + ' jusqu’au ' + fr(gens(g.pour).absent) + '.' : h(gens(g.pour).nom) + ' est présent : tu peux tout consulter, mais pas voter.') + '</p>';
   else if (g.absent) s += '<div class="carte">Tu es noté absent jusqu’au ' + fr(g.absent) + '.<div class="actions"><button class="btn fort" data-retour>Je suis de retour</button></div></div>';
-  s += '<h2>Ton vote est attendu</h2>' + (a.map(carteVote).join('') || '<p class="petit">Rien en attente.</p>');
-  const cav = R.docs.filter(d => d.v && d.c && !R.votes.some(v => v.type === 'niveau' && (v.objet === d.c || v.objet === d.t))), lim = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), reex = R.docs.filter(d => d.r && d.r <= lim).sort((x, y) => x.r < y.r ? -1 : 1);
+  if (a.length) s += '<h2>Ton vote est attendu</h2>' + a.map(carteVote).join('');
   if (cav.length) s += '<h2>Copies caviardées à relire</h2>' + cav.map(d => '<div class="carte"><b>' + h(titreDoc(d)) + '</b><p>' + niv(d.n) + ' vers ' + niv(d.v.cible) + '</p><p class="petit">Motif : ' + h(d.v.motif) + '</p><p class="petit">Ouvre la copie et vérifie chaque page avant de la proposer.</p><div class="actions"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/open?id=' + encodeURIComponent(d.v.l) + '">Relire la copie</a>' + (maVoix() ? '<button class="btn fort" data-proposer="' + h(d.c) + '">Proposer la déclassification</button>' : '') + '</div></div>').join('');
   if (reex.length) s += '<h2>À réexaminer</h2>' + reex.map(d => '<div class="carte"><b>' + h(titreDoc(d)) + '</b><p>' + niv(d.n) + ' <span class="petit">prévu le ' + fr(d.r) + '</span></p>' + (maVoix() ? '<div class="actions"><button class="btn" data-niveau="' + h(d.c) + '">Changer le niveau</button><button class="btn" data-reexamen="' + h(d.c) + '">Garder et reporter</button></div>' : '') + '</div>').join('');
-  if (b.length) s += '<h2>Autres votes ouverts</h2>' + b.map(carteVote).join('');
+  if (b.length) s += '<h2 id="votes">Autres votes ouverts</h2>' + b.map(carteVote).join('');
   if (att.length) s += '<h2>Fiches en préparation</h2>' + att.map(carteHab).join('');
-  if (R.ronde && R.ronde.nb) s += '<h2>Ronde de nuit</h2><div class="carte"><p class="petit">' + h(R.ronde.le) + ', ' + R.ronde.nb + ' alerte' + (R.ronde.nb > 1 ? 's' : '') + '</p>' + R.ronde.l.map(x => '<p>' + h(x.t) + (x.o ? ' : ' + h(titres && titres[x.o] ? x.o + ', ' + titres[x.o].t : x.o) : '') + '</p>').join('') + '</div>';
+  if (R.ronde && R.ronde.nb) s += '<h2 id="ronde">Ronde de nuit</h2><div class="carte"><p class="petit">' + h(R.ronde.le) + ', ' + R.ronde.nb + ' alerte' + (R.ronde.nb > 1 ? 's' : '') + '</p>' + R.ronde.l.map(x => '<p>' + h(x.t) + (x.o ? ' : ' + h(titres && titres[x.o] ? x.o + ', ' + titres[x.o].t : x.o) : '') + '</p>').join('') + '</div>';
   if (fin.length) s += '<h2>Habilitations qui se terminent</h2>' + fin.map(carteHab).join('');
   if (R.finis.length) s += '<h2>Votes terminés</h2><div class="carte">' + R.finis.slice(0, 6).map(v => '<p>' + h(v.etat) + ' : ' + h(v.quoi) + '<span class="petit"><br>N° ' + v.num + ', ' + h(objet(v)) + ', ' + h(v.le) + '</span></p>').join('') + '</div>';
+  if (R.journal.length) s += '<h2>Dernières activités</h2><div class="carte fil">' + R.journal.slice(0, 5).map(ligneJournal).join('') + '<div class="actions"><button class="btn" data-v="journal">Tout le journal</button></div></div>';
   return s + '<div class="actions"><button class="btn" data-relire>Actualiser</button></div>';
 }
 function vDocs() {
@@ -231,7 +236,8 @@ function vNous() {
       + (cons && !x.absent && x.k !== moi && (moi === cons.k || !g.pour) && !g.absent ? '<button class="btn" data-absencede="' + x.k + '">Signaler une absence imprévue</button>' : '') + '</div></div>'; }).join('')
     + '<p class="petit">Pendant l’absence d’un Consul, son conseiller porte sa voix, cinq mois au plus. Une absence imprévue doit être confirmée par l’autre Consul et par le conseiller concerné.</p>';
 }
-function vJournal() { return '<div class="carte">' + (R.journal.map(l => '<p>' + h(l[2]) + (l[3] ? ' : ' + h(titres && titres[l[3]] ? l[3] + ', ' + titres[l[3]].t : l[3]) : '') + '<span class="petit"><br>' + h(l[1]) + ', ' + h(l[0]) + '</span></p>').join('') || '<p class="petit">Rien pour l’instant.</p>') + '</div>'; }
+const ligneJournal = l => '<p>' + h(l[2]) + (l[3] ? ' : ' + h(titres && titres[l[3]] ? l[3] + ', ' + titres[l[3]].t : l[3]) : '') + '<span class="petit"><br>' + h(l[1]) + ', ' + h(l[0]) + '</span></p>';
+function vJournal() { return '<div class="carte fil">' + (R.journal.map(ligneJournal).join('') || '<p class="petit">Rien pour l’instant.</p>') + '</div>'; }
 
 /* ---- Actions : on choisit, puis l'empreinte signe cette action précise ---- */
 function ouvrir(x) { const d = $('#dlg'); d.innerHTML = x; if (!d.open) d.showModal(); }
@@ -306,6 +312,8 @@ document.addEventListener('click', ev => {
   if (b.id === 'nouvel') { enregistrer(); return; }
   if (b.id === 'creer') { creerCle(); return; }
   if (b.id === 'retourEntree') { entree(''); return; }
+  if (x.v === 'votes' || x.v === 'ronde') { const e = $('#' + x.v) || $('[data-oui]'); if (e) e.scrollIntoView({block: 'start'}); return; }
+  if (x.filtre) { F = {q: '', m: '', n: x.filtre}; vue = 'docs'; dessiner(); scrollTo(0, 0); return; }
   if (x.v) { vue = x.v; dessiner(); scrollTo(0, 0); return; }
   if ('relire' in x) { actualiser(); return; }
   if ('cacher' in x) { cacherTitres(); dessiner(); return; }
